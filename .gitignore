@@ -1,0 +1,14 @@
+# 系统与编辑器
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+desktop.ini
+*~
+*.swp
+*.swo
+.idea/
+.vscode/
+*.log
