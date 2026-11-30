@@ -1,0 +1,1127 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>C919 交互式 3D 拆解 | INTERACTIVE 3D TEARDOWN</title>
+<style>
+  :root{
+    --bg-0:#07080b;
+    --bg-1:#0e1014;
+    --fg:#e9ecf2;
+    --fg-dim:rgba(233,236,242,0.62);
+    --fg-mute:rgba(233,236,242,0.38);
+    --accent:#4ea1ff;
+    --accent-warm:#ffb86b;
+    --line:rgba(255,255,255,0.08);
+    --line-strong:rgba(255,255,255,0.18);
+    --glass-bg:rgba(16,18,24,0.55);
+    --glass-bg2:rgba(20,22,30,0.42);
+    --glass-border:rgba(255,255,255,0.09);
+    --shadow:0 30px 80px rgba(0,0,0,0.55), 0 2px 0 rgba(255,255,255,0.04) inset;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{width:100%;height:100%;overflow:hidden;background:var(--bg-0);color:var(--fg);
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","PingFang SC",
+      "Helvetica Neue",Inter,system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;
+    font-feature-settings:"tnum","ss01","cv11";}
+  #app{position:fixed;inset:0;}
+  /* 背景径向渐变（多层叠加，Apple 风格深空感） */
+  #bg{position:absolute;inset:0;z-index:0;pointer-events:none;
+    background:
+      radial-gradient(1200px 800px at 22% 10%, rgba(78,161,255,0.10), transparent 60%),
+      radial-gradient(900px 700px at 85% 88%, rgba(255,184,107,0.07), transparent 65%),
+      radial-gradient(1600px 1200px at 50% 50%, #13161c 0%, #08090c 60%, #04050a 100%);
+  }
+  #bg::after{content:"";position:absolute;inset:0;background:
+    radial-gradient(1px 1px at 25% 30%, rgba(255,255,255,0.4), transparent 50%),
+    radial-gradient(1px 1px at 70% 60%, rgba(255,255,255,0.3), transparent 50%),
+    radial-gradient(1px 1px at 50% 80%, rgba(255,255,255,0.25), transparent 50%),
+    radial-gradient(1px 1px at 80% 20%, rgba(255,255,255,0.35), transparent 50%);
+    opacity:0.6;mix-blend-mode:screen;}
+  /* 网格地平线（极淡） */
+  #grid{position:absolute;inset:0;z-index:0;pointer-events:none;
+    background:
+      linear-gradient(transparent 0, transparent calc(50% - 0.5px), rgba(255,255,255,0.04) 50%, transparent calc(50% + 0.5px), transparent 100%),
+      linear-gradient(90deg, transparent 0, transparent calc(50% - 0.5px), rgba(255,255,255,0.04) 50%, transparent calc(50% + 0.5px), transparent 100%);
+    background-size:100% 100%;
+    mask-image:radial-gradient(ellipse 80% 60% at 50% 50%, #000 30%, transparent 80%);
+    -webkit-mask-image:radial-gradient(ellipse 80% 60% at 50% 50%, #000 30%, transparent 80%);
+    opacity:0.7;
+  }
+  canvas#three{position:absolute;inset:0;z-index:1;display:block;width:100%;height:100%}
+
+  /* 顶部品牌 */
+  .topbar{position:absolute;top:0;left:0;right:0;z-index:5;padding:22px 32px;display:flex;align-items:flex-start;justify-content:space-between;pointer-events:none}
+  .brand{display:flex;flex-direction:column;gap:4px;pointer-events:auto}
+  .brand .logo{display:flex;align-items:center;gap:10px}
+  .brand .logo svg{width:22px;height:22px;display:block}
+  .brand .name{font-size:15px;font-weight:600;letter-spacing:0.5px}
+  .brand .name .sub{color:var(--fg-dim);font-weight:400;margin-left:8px;font-size:12px;letter-spacing:2px}
+  .brand .tag{color:var(--fg-mute);font-size:11px;letter-spacing:3.5px;text-transform:uppercase;font-weight:500}
+  .topbar .meta{text-align:right;color:var(--fg-mute);font-size:10.5px;letter-spacing:2.5px;line-height:1.8;font-weight:500}
+  .topbar .meta b{color:var(--fg-dim);font-weight:500}
+
+  /* 毛玻璃面板基础 */
+  .glass{background:var(--glass-bg);backdrop-filter:blur(28px) saturate(180%);
+    -webkit-backdrop-filter:blur(28px) saturate(180%);
+    border:1px solid var(--glass-border);border-radius:18px;
+    box-shadow:var(--shadow);
+  }
+  /* 右上：信息卡 */
+  #infoCard{position:absolute;top:96px;right:32px;z-index:5;width:330px;padding:18px 20px 16px;
+    pointer-events:auto;transition:opacity .3s, transform .3s}
+  #infoCard .ribbon{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+  #infoCard .ribbon .dot{width:6px;height:6px;border-radius:50%;background:var(--accent);
+    box-shadow:0 0 12px var(--accent)}
+  #infoCard .ribbon .cat{font-size:10.5px;letter-spacing:2.8px;color:var(--accent);
+    text-transform:uppercase;font-weight:600}
+  #infoCard .title{font-size:20px;font-weight:600;letter-spacing:0.2px;margin-bottom:4px;line-height:1.25}
+  #infoCard .subtitle{font-size:12px;color:var(--fg-dim);margin-bottom:14px;letter-spacing:0.4px}
+  #infoCard .specs{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;margin-bottom:12px}
+  #infoCard .spec{display:flex;flex-direction:column;gap:2px;
+    padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.025);
+    border:1px solid rgba(255,255,255,0.04)}
+  #infoCard .spec .k{font-size:9.5px;color:var(--fg-mute);letter-spacing:1.4px;text-transform:uppercase;font-weight:500}
+  #infoCard .spec .v{font-size:12.5px;color:var(--fg);font-weight:500;letter-spacing:0.2px;
+    font-variant-numeric:tabular-nums}
+  #infoCard .desc{font-size:12px;color:var(--fg-dim);line-height:1.55;letter-spacing:0.2px}
+  #infoCard.fade{opacity:0.0;transform:translateY(-6px);pointer-events:none}
+
+  /* 左下：控制面板 */
+  #ctrl{position:absolute;left:32px;bottom:32px;z-index:5;width:300px;padding:18px 18px 20px}
+  .ctrl-section{margin-bottom:14px}
+  .ctrl-section:last-child{margin-bottom:0}
+  .ctrl-section .label{font-size:10px;color:var(--fg-mute);letter-spacing:2.6px;
+    text-transform:uppercase;font-weight:600;margin-bottom:9px;display:flex;justify-content:space-between;align-items:center}
+  .ctrl-section .label .val{color:var(--accent);font-variant-numeric:tabular-nums}
+  .views{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  .views button{padding:7px 0;font-size:11.5px;color:var(--fg-dim);background:rgba(255,255,255,0.025);
+    border:1px solid rgba(255,255,255,0.05);border-radius:9px;cursor:pointer;letter-spacing:0.5px;
+    transition:all .2s;font-family:inherit}
+  .views button:hover{color:var(--fg);background:rgba(255,255,255,0.06);border-color:rgba(255,255,255,0.12)}
+  .views button.active{color:var(--fg);background:rgba(78,161,255,0.16);border-color:rgba(78,161,255,0.45)}
+  .modes{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  .modes button{padding:7px 0;font-size:11.5px;color:var(--fg-dim);background:rgba(255,255,255,0.025);
+    border:1px solid rgba(255,255,255,0.05);border-radius:9px;cursor:pointer;letter-spacing:0.5px;
+    transition:all .2s;font-family:inherit}
+  .modes button:hover{color:var(--fg);background:rgba(255,255,255,0.06);border-color:rgba(255,255,255,0.12)}
+  .modes button.active{color:var(--fg);background:rgba(255,184,107,0.16);border-color:rgba(255,184,107,0.45)}
+  input[type=range]{appearance:none;-webkit-appearance:none;width:100%;height:18px;background:transparent;cursor:pointer}
+  input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--accent) var(--p,0%),rgba(255,255,255,0.10) var(--p,0%))}
+  input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--accent) var(--p,0%),rgba(255,255,255,0.10) var(--p,0%))}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:14px;height:14px;border-radius:50%;
+    background:#fff;margin-top:-5px;box-shadow:0 0 0 1px rgba(0,0,0,0.4), 0 2px 6px rgba(78,161,255,0.6);transition:transform .15s}
+  input[type=range]::-webkit-slider-thumb:hover{transform:scale(1.15)}
+  input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radius:50%;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,0.4), 0 2px 6px rgba(78,161,255,0.6)}
+  .toggle-row{display:flex;align-items:center;justify-content:space-between;padding:6px 8px;border-radius:9px;background:rgba(255,255,255,0.025);border:1px solid rgba(255,255,255,0.05);margin-top:6px;cursor:pointer;user-select:none}
+  .toggle-row .lbl{font-size:11.5px;color:var(--fg-dim);letter-spacing:0.5px}
+  .toggle-row .switch{position:relative;width:32px;height:18px;background:rgba(255,255,255,0.10);border-radius:9px;transition:background .2s}
+  .toggle-row .switch::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;background:#fff;border-radius:50%;transition:transform .2s}
+  .toggle-row.on .switch{background:var(--accent)}
+  .toggle-row.on .switch::after{transform:translateX(14px)}
+
+  /* 右下：说明卡 */
+  #descr{position:absolute;right:32px;bottom:32px;z-index:5;width:340px;padding:18px 20px 16px}
+  #descr .h{font-size:10.5px;letter-spacing:2.8px;color:var(--accent-warm);font-weight:600;margin-bottom:6px}
+  #descr .t{font-size:18px;font-weight:600;margin-bottom:8px;line-height:1.3}
+  #descr .b{font-size:12px;color:var(--fg-dim);line-height:1.6;letter-spacing:0.2px}
+  #descr .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+  #descr .stat .n{font-size:18px;font-weight:600;letter-spacing:0.2px;font-variant-numeric:tabular-nums}
+  #descr .stat .u{font-size:10px;color:var(--fg-mute);letter-spacing:1.4px;text-transform:uppercase;margin-top:2px}
+
+  /* 交互提示 */
+  #hint{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);z-index:5;
+    font-size:10.5px;letter-spacing:2.5px;color:var(--fg-mute);text-transform:uppercase;font-weight:500;
+    pointer-events:none;opacity:0.85;transition:opacity .4s}
+  #hint b{color:var(--fg-dim);font-weight:600;margin:0 4px}
+
+  /* 加载层 */
+  #loading{position:absolute;inset:0;z-index:50;background:#04050a;display:flex;flex-direction:column;align-items:center;justify-content:center;transition:opacity .6s}
+  #loading.gone{opacity:0;pointer-events:none}
+  #loading .lwrap{display:flex;flex-direction:column;align-items:center;gap:18px}
+  #loading .ring{width:42px;height:42px;border-radius:50%;
+    border:2px solid rgba(255,255,255,0.08);border-top-color:var(--accent);animation:spin 0.9s linear infinite}
+  #loading .ltxt{font-size:11px;letter-spacing:4px;color:var(--fg-dim);text-transform:uppercase;font-weight:500}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  /* 工具提示（hover 在 3D 上） */
+  #tip{position:absolute;z-index:6;padding:7px 11px;font-size:11.5px;color:var(--fg);
+    background:rgba(8,10,14,0.92);border:1px solid var(--glass-border);border-radius:8px;
+    pointer-events:none;opacity:0;transform:translate(12px,-50%);transition:opacity .15s;
+    backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);letter-spacing:0.3px;
+    box-shadow:0 8px 24px rgba(0,0,0,0.5);white-space:nowrap}
+  #tip.show{opacity:1}
+
+  @media (max-width: 860px){
+    #infoCard{right:16px;width:calc(100% - 32px);top:88px;max-width:340px}
+    #ctrl{left:16px;bottom:16px;width:calc(100% - 32px);max-width:300px}
+    #descr{display:none}
+    .topbar{padding:14px 16px}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="bg"></div>
+  <div id="grid"></div>
+  <canvas id="three"></canvas>
+
+  <div class="topbar">
+    <div class="brand">
+      <div class="logo">
+        <svg viewBox="0 0 32 32" fill="none">
+          <path d="M5 19 L27 11 L24 18 L29 19 L11 24 L13 19 L7 19 Z" fill="url(#g1)"/>
+          <defs>
+            <linearGradient id="g1" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+              <stop offset="0" stop-color="#4ea1ff"/>
+              <stop offset="1" stop-color="#ffb86b"/>
+            </linearGradient>
+          </defs>
+        </svg>
+        <div class="name">C919 <span class="sub">/ INTERACTIVE 3D TEARDOWN</span></div>
+      </div>
+      <div class="tag">CHINA · NARROWBODY · COMMERCIAL JET</div>
+    </div>
+    <div class="meta">
+      <div><b>COMAC</b> · 中国商用飞机</div>
+      <div>首次飞行 2017 · 适航 TC 2022</div>
+    </div>
+  </div>
+
+  <div id="infoCard" class="glass fade">
+    <div class="ribbon"><span class="dot"></span><span class="cat" id="ic-cat">PART</span></div>
+    <div class="title" id="ic-title">—</div>
+    <div class="subtitle" id="ic-sub">—</div>
+    <div class="specs" id="ic-specs"></div>
+    <div class="desc" id="ic-desc">—</div>
+  </div>
+
+  <div id="ctrl" class="glass">
+    <div class="ctrl-section">
+      <div class="label">视角 · VIEWS</div>
+      <div class="views" id="views">
+        <button data-view="overview" class="active">全局</button>
+        <button data-view="cockpit">驾驶舱</button>
+        <button data-view="engine">发动机</button>
+        <button data-view="tail">尾翼</button>
+        <button data-view="fan">风扇</button>
+        <button data-view="combustor">燃烧室</button>
+        <button data-view="turbine">涡轮</button>
+        <button data-view="exhaust">尾喷</button>
+      </div>
+    </div>
+    <div class="ctrl-section">
+      <div class="label">拆解系数 · EXPLODE <span class="val" id="ev">0.00</span></div>
+      <input type="range" id="exp" min="0" max="1" step="0.005" value="0">
+    </div>
+    <div class="ctrl-section">
+      <div class="label">光环境 · LIGHT</div>
+      <div class="modes" id="modes">
+        <button data-mode="studio" class="active">演播</button>
+        <button data-mode="blue">极光</button>
+        <button data-mode="sunset">黄昏</button>
+        <button data-mode="night">夜</button>
+      </div>
+    </div>
+    <div class="ctrl-section">
+      <div class="label">交互 · INTERACT</div>
+      <div class="toggle-row on" id="t-particles"><span class="lbl">粒子飘浮</span><span class="switch"></span></div>
+      <div class="toggle-row on" id="t-rotate"><span class="lbl">自动旋转</span><span class="switch"></span></div>
+      <div class="toggle-row" id="t-labels"><span class="lbl">部件标注</span><span class="switch"></span></div>
+      <div class="toggle-row" id="t-xray"><span class="lbl">X-RAY 透视</span><span class="switch"></span></div>
+    </div>
+  </div>
+
+  <div id="descr" class="glass">
+    <div class="h">AIRCRAFT · 飞机概览</div>
+    <div class="t" id="d-title">C919 大型客机</div>
+    <div class="b" id="d-body">中国按照国际适航标准自主研制的单通道窄体干线民用飞机，158–192 座，航程 4,075 公里，巡航速度 Mach 0.785。复合材料应用 12%，钛合金 9.3%。</div>
+    <div class="stats">
+      <div class="stat"><div class="n" id="d-len">38.9</div><div class="u">长度 m</div></div>
+      <div class="stat"><div class="n" id="d-span">35.8</div><div class="u">翼展 m</div></div>
+      <div class="stat"><div class="n" id="d-seat">192</div><div class="u">座位</div></div>
+    </div>
+  </div>
+
+  <div id="hint">拖拽 <b>旋转</b> · 滚轮 <b>缩放</b> · 点击部件 <b>查看</b></div>
+  <div id="tip"></div>
+
+  <div id="loading">
+    <div class="lwrap">
+      <div class="ring"></div>
+      <div class="ltxt">INITIALIZING 3D SCENE</div>
+    </div>
+  </div>
+</div>
+
+<script src="three.min.js"></script>
+<script src="RoomEnvironment.js"></script>
+<script src="OrbitControls.js"></script>
+<script src="gsap.min.js"></script>
+<script>
+/* ============================================================
+   C919 交互式 3D 拆解 — 主程序
+   - 风格：深色玻璃 / 暖蓝双色光 / 程序化建模
+   - 依赖：Three.js r137 (UMD) + RoomEnvironment + OrbitControls + GSAP
+   ============================================================ */
+
+(function(){
+'use strict';
+
+const $ = (s)=>document.querySelector(s);
+const $$ = (s)=>Array.from(document.querySelectorAll(s));
+
+/* ---------- 渲染器 / 场景 / 相机 ---------- */
+const canvas = $('#three');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:true, powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight, false);
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = false;
+
+const scene = new THREE.Scene();
+scene.background = null; // 由 CSS 背景层呈现深空径向
+
+const camera = new THREE.PerspectiveCamera(35, window.innerWidth/window.innerHeight, 0.1, 200);
+camera.position.set(6.5, 2.6, 9.0);
+
+/* ---------- 环境贴图（PBR 反射） ---------- */
+const pmrem = new THREE.PMREMGenerator(renderer);
+pmrem.compileEquirectangularShader();
+const envTex = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
+scene.environment = envTex;
+
+/* ---------- 灯光 ---------- */
+const lights = {
+  key: new THREE.DirectionalLight(0xffffff, 1.6),
+  rim: new THREE.DirectionalLight(0x8fb6ff, 0.9),
+  fill: new THREE.DirectionalLight(0xffd0a0, 0.4),
+  amb: new THREE.AmbientLight(0xffffff, 0.18)
+};
+lights.key.position.set(6, 8, 6);
+lights.rim.position.set(-6, 4, -4);
+lights.fill.position.set(0, 2, 8);
+Object.values(lights).forEach(l=>scene.add(l));
+
+/* ---------- 控制器 ---------- */
+const controls = new THREE.OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.07;
+controls.minDistance = 2.5;
+controls.maxDistance = 28;
+controls.minPolarAngle = 0.2;
+controls.maxPolarAngle = Math.PI * 0.92;
+controls.target.set(0, 0.4, 0);
+controls.autoRotate = true;
+controls.autoRotateSpeed = 0.4;
+
+/* ---------- 材质库 ---------- */
+const MAT = {
+  fuselage: new THREE.MeshPhysicalMaterial({
+    color:0xf3f4f7, metalness:0.15, roughness:0.45,
+    clearcoat:0.85, clearcoatRoughness:0.12
+  }),
+  fuselageDark: new THREE.MeshPhysicalMaterial({
+    color:0x9aa1ab, metalness:0.35, roughness:0.4
+  }),
+  cockpit: new THREE.MeshPhysicalMaterial({
+    color:0x0a1422, metalness:0.0, roughness:0.05,
+    clearcoat:1.0, clearcoatRoughness:0.0,
+    transmission:0.0, reflectivity:1.0,
+    emissive:0x1a3a6a, emissiveIntensity:0.15
+  }),
+  wing: new THREE.MeshPhysicalMaterial({
+    color:0xd6d9df, metalness:0.55, roughness:0.32,
+    clearcoat:0.6, clearcoatRoughness:0.15
+  }),
+  wingTip: new THREE.MeshPhysicalMaterial({
+    color:0xd04030, metalness:0.4, roughness:0.4
+  }),
+  engineCase: new THREE.MeshPhysicalMaterial({
+    color:0xbfc4cc, metalness:0.92, roughness:0.28,
+    clearcoat:0.3
+  }),
+  engineCaseDark: new THREE.MeshPhysicalMaterial({
+    color:0x646b76, metalness:0.95, roughness:0.35
+  }),
+  titanium: new THREE.MeshPhysicalMaterial({
+    color:0x8a8e96, metalness:1.0, roughness:0.22
+  }),
+  blade: new THREE.MeshPhysicalMaterial({
+    color:0xc8ccd4, metalness:1.0, roughness:0.13,
+    clearcoat:0.8
+  }),
+  bladeLPT: new THREE.MeshPhysicalMaterial({
+    color:0xb0b6c0, metalness:1.0, roughness:0.18
+  }),
+  combustor: new THREE.MeshPhysicalMaterial({
+    color:0x6a8090, metalness:0.6, roughness:0.45,
+    emissive:0xff5022, emissiveIntensity:0.18
+  }),
+  exhaust: new THREE.MeshPhysicalMaterial({
+    color:0x2a2d33, metalness:0.6, roughness:0.5,
+    emissive:0x551100, emissiveIntensity:0.18
+  }),
+  spinner: new THREE.MeshPhysicalMaterial({
+    color:0xe8ecf2, metalness:0.85, roughness:0.18
+  }),
+  accent: new THREE.MeshPhysicalMaterial({
+    color:0xd4a050, metalness:0.85, roughness:0.22
+  }),
+  accentBlue: new THREE.MeshPhysicalMaterial({
+    color:0x3a7fc8, metalness:0.7, roughness:0.3,
+    emissive:0x0a3060, emissiveIntensity:0.3
+  })
+};
+
+/* ---------- 部件数据（可交互） ---------- */
+const PARTS = [
+  {key:'fuselage', name:'机身 / Fuselage', cat:'STRUCTURE', en:'Fuselage',
+    desc:'C919 机身长 38.9m，直径 3.96m，采用第三代铝锂合金与复合材料混合蒙皮，重量比传统铝合金结构降低约 7%。',
+    specs:{长度:'38.9 m', 直径:'3.96 m', 材料:'铝锂合金 / 复材', 座位数:'158–192'}},
+  {key:'cockpit', name:'驾驶舱 / Cockpit', cat:'AVIONICS', en:'Flight Deck',
+    desc:'5 块 15.4 英寸大型液晶显示器，电传操纵系统（FBW），主/副显示器可互为备份，配备 HUD 与增强视景系统。',
+    specs:{显示器:'5 × 15.4″ LCD', 飞控:'电传 FBW', 航电:'综合化', 雷达:'Weather Radar'}},
+  {key:'wing', name:'机翼 / Wing', cat:'STRUCTURE', en:'Main Wing',
+    desc:'超临界翼型设计，翼展 35.8m，后掠角 23°。复合材料占 12%，翼尖小翼可减少 3% 巡航阻力。',
+    specs:{翼展:'35.8 m', 后掠角:'23°', 翼面积:'129 m²', 复材比:'12%'}},
+  {key:'vtail', name:'垂直尾翼 / Vertical Stabilizer', cat:'STRUCTURE', en:'Vertical Stabilizer',
+    desc:'T 型尾布局下方的垂尾，高 11.4m，安装方向舵与 TRC 配平装置，提供航向稳定性。',
+    specs:{高度:'11.4 m', 方向舵:'Rudder', 材质:'碳纤维复材', 着陆灯:'Yes'}},
+  {key:'htail', name:'水平尾翼 / Horizontal Stabilizer', cat:'STRUCTURE', en:'Horizontal Stabilizer',
+    desc:'全动水平尾翼（THS），可差动俯仰配平，提升失速保护与阵风响应。',
+    specs:{展长:'12.4 m', 类型:'THS 全动', 材质:'碳纤维复材', 配平:'电控'}},
+  {key:'engine', name:'LEAP-1C 发动机 / Engine', cat:'PROPULSION', en:'LEAP-1C',
+    desc:'CFM 国际与 Avic 联合研制的大涵道比涡扇发动机，推力 130 kN，涵道比 11:1，燃油消耗比 CFM56 降低 15%。',
+    specs:{推力:'130 kN', 涵道比:'11:1', 风扇直径:'1.98 m', 燃油效率:'-15%'}},
+  {key:'fan', name:'风扇叶片 / Fan Blades', cat:'PROPULSION', en:'Fan Section',
+    desc:'18 片碳纤维复合材料宽弦风扇叶片，钛合金包边，前缘抗鸟撞 1.8 kg。',
+    specs:{叶片数:'18', 直径:'1.98 m', 材料:'碳纤维/钛合金', 抗鸟撞:'1.8 kg'}},
+  {key:'compressor', name:'高压压气机 / HP Compressor', cat:'PROPULSION', en:'HP Compressor',
+    desc:'3D 增材制造的钛合金整体叶盘（BLISK），压比 23:1，转速 15,000 rpm。',
+    specs:{压比:'23:1', 转速:'15,000 rpm', 工艺:'3D 打印', 级数:'10'}},
+  {key:'combustor', name:'燃烧室 / Combustor', cat:'PROPULSION', en:'Combustion Chamber',
+    desc:'TAPS 单环腔低排放燃烧室，NOx 排放比 CAEP/6 标准低 50%，火焰筒冷却采用冲击 + 气膜复合冷却。',
+    specs:{类型:'TAPS 单环', 排放:'CAEP/6 -50%', 冷却:'冲击+气膜', 出口温度:'1600 K'}},
+  {key:'hpt', name:'高压涡轮 / HP Turbine', cat:'PROPULSION', en:'High Pressure Turbine',
+    desc:'单晶高温合金叶片，承温 1,650 K，气膜冷却 + 热障涂层（TBC），效率达 92%。',
+    specs:{叶片材料:'单晶高温合金', 入口温度:'1,650 K', 冷却:'气膜+TBC', 效率:'92%'}},
+  {key:'lpt', name:'低压涡轮 / LP Turbine', cat:'PROPULSION', en:'Low Pressure Turbine',
+    desc:'5 级低压涡轮，驱动 1.98m 风扇，钛合金机匣与复合材料外环包容，最大效率点偏向巡航工况。',
+    specs:{级数:'5', 入口温度:'1,150 K', 包容:'钛合金机匣', 效率:'-'}},
+  {key:'exhaust', name:'尾喷管 / Exhaust Nozzle', cat:'PROPULSION', en:'Exhaust Nozzle',
+    desc:'收敛式尾喷管，可调面积以适应巡航与起飞工况，钛合金焊接结构。',
+    specs:{类型:'收敛可调', 材质:'钛合金', 推力矢量:'No', 红外特征:'-'}}
+];
+
+/* ---------- 程序化建模 ---------- */
+const root = new THREE.Group();
+scene.add(root);
+
+// 整体飞机容器
+const plane = new THREE.Group();
+plane.position.y = 0.4;
+root.add(plane);
+
+// 用来放所有可交互部件的引用（含引擎子部件）
+const partObjects = []; // {key, name, mesh, originalPos, explodeDir, explodeDist}
+function regPart(key, mesh, explodeDir, explodeDist){
+  const meta = PARTS.find(p=>p.key===key);
+  if(!meta) return;
+  const obj = {
+    key, name:meta.name, cat:meta.cat, en:meta.en,
+    desc:meta.desc, specs:meta.specs,
+    mesh, originalPos:mesh.position.clone(),
+    explodeDir:explodeDir.clone(),
+    explodeDist,
+    isHover:false, isActive:false
+  };
+  mesh.traverse(c=>{ if(c.isMesh){ c.userData.partRef = obj; c.userData.baseEmissive = c.material.emissive ? c.material.emissive.clone() : null; c.userData.baseEmI = c.material.emissiveIntensity || 0; } });
+  partObjects.push(obj);
+  return obj;
+}
+
+/* ----- 机身（分段圆柱 + 锥形头尾） ----- */
+function buildFuselage(){
+  const g = new THREE.Group();
+  const L = 7.2;   // 机身主体长度
+  const R = 0.62;  // 半径
+  // 主体
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(R, R, L, 48, 1, true), MAT.fuselage);
+  body.rotation.z = Math.PI/2;
+  g.add(body);
+  // 上半 / 下半（带极浅色）以示层次
+  const stripe = new THREE.Mesh(new THREE.CylinderGeometry(R*1.005, R*1.005, L*0.92, 48, 1, true, -Math.PI*0.5, Math.PI), MAT.fuselageDark);
+  stripe.rotation.z = Math.PI/2;
+  g.add(stripe);
+  // 头锥
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(R, 48, 24, 0, Math.PI*2, 0, Math.PI/2), MAT.fuselage);
+  nose.rotation.x = -Math.PI/2;
+  nose.position.x = L/2 + 0.0;
+  g.add(nose);
+  // 头锥尖（拉长）
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(R*0.4, 0.9, 32), MAT.fuselage);
+  tip.rotation.z = -Math.PI/2;
+  tip.position.x = L/2 + 0.45;
+  g.add(tip);
+  // 尾锥
+  const tailCone = new THREE.Mesh(new THREE.ConeGeometry(R, 1.6, 32), MAT.fuselage);
+  tailCone.rotation.z = Math.PI/2;
+  tailCone.position.x = -L/2 - 0.8;
+  g.add(tailCone);
+  // 舷窗
+  const winGeo = new THREE.CircleGeometry(0.07, 24);
+  const winMat = new THREE.MeshPhysicalMaterial({color:0x0a0a0a, metalness:0.0, roughness:0.05, clearcoat:1.0, emissive:0x081424, emissiveIntensity:0.3});
+  for(let i=0; i<10; i++){
+    const w = new THREE.Mesh(winGeo, winMat);
+    const a = i/10 * Math.PI*0.8 + Math.PI*0.1;
+    w.position.set(L/2 - 0.5 - i*0.45, R*Math.sin(a)+0.05, R*Math.cos(a));
+    w.lookAt(w.position.x, w.position.y, w.position.z + 1);
+    w.rotation.set(a*0.3, 0, 0);
+    g.add(w);
+  }
+  // 客舱门（简化为矩形凹陷）
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.0, 0.04), MAT.fuselageDark);
+  door.position.set(0.4, -0.1, R*0.99);
+  g.add(door);
+  plane.add(g);
+  regPart('fuselage', g, new THREE.Vector3(0,0,0), 0);
+  // 驾驶舱单独（头锥的玻璃部分）
+  const cockpitG = new THREE.Group();
+  const cockpit = new THREE.Mesh(new THREE.SphereGeometry(R*0.95, 32, 24, 0, Math.PI*2, 0, Math.PI*0.45), MAT.cockpit);
+  cockpit.rotation.x = -Math.PI/2;
+  cockpit.position.x = L/2 + 0.05;
+  cockpit.scale.set(1, 0.95, 1);
+  cockpitG.add(cockpit);
+  // 框架分格
+  for(let i=0; i<3; i++){
+    const f = new THREE.Mesh(new THREE.TorusGeometry(0.005, 0.012, 6, 32, Math.PI*0.4), MAT.accent);
+    f.position.copy(cockpit.position);
+    f.rotation.set(0, i*0.3, Math.PI/2 + i*0.05);
+    cockpitG.add(f);
+  }
+  plane.add(cockpitG);
+  regPart('cockpit', cockpitG, new THREE.Vector3(1,0,0), 0.6);
+
+  return g;
+}
+
+/* ----- 主翼（左 + 右） ----- */
+function buildWings(){
+  const g = new THREE.Group();
+  // 自定义翼型 Shape：超临界
+  function wingShape(span){
+    const s = new THREE.Shape();
+    s.moveTo(0, 0);
+    s.lineTo(0.6, 0.05);
+    s.bezierCurveTo(1.4, 0.18, span-0.4, 0.22, span, 0.05);
+    s.lineTo(span, -0.1);
+    s.bezierCurveTo(span-0.4, 0.0, 1.4, -0.04, 0.6, -0.05);
+    s.lineTo(0, 0);
+    return s;
+  }
+  // 用 ExtrudeGeometry 拉伸做机翼
+  const span = 4.4;
+  const shape = wingShape(span);
+  const extrude = new THREE.ExtrudeGeometry(shape, {
+    depth:0.16, bevelEnabled:true, bevelSegments:2, steps:1, bevelSize:0.04, bevelThickness:0.04
+  });
+  extrude.translate(0, 0, -0.08);
+
+  const wingR = new THREE.Mesh(extrude, MAT.wing);
+  wingR.rotation.y = Math.PI/2;
+  wingR.position.set(0.4, -0.05, 0);
+  // 翼尖小翼（向上折起）
+  const tipShape = new THREE.Shape();
+  tipShape.moveTo(0,0); tipShape.lineTo(0.6, 0.0); tipShape.lineTo(0.6, 0.6); tipShape.lineTo(0, 0.4);
+  const tipGeo = new THREE.ExtrudeGeometry(tipShape, {depth:0.12, bevelEnabled:false});
+  tipGeo.translate(0, 0, -0.06);
+  const wingTipR = new THREE.Mesh(tipGeo, MAT.wingTip);
+  wingTipR.rotation.y = Math.PI/2;
+  wingTipR.position.set(0.4, 0, span);
+  wingTipR.rotation.x = -0.3;
+  g.add(wingR); g.add(wingTipR);
+
+  // 镜像左侧
+  const wingL = wingR.clone();
+  wingL.scale.z = -1;
+  wingL.position.z = 0;
+  g.add(wingL);
+  const wingTipL = wingTipR.clone();
+  wingTipL.scale.z = -1;
+  g.add(wingTipL);
+
+  plane.add(g);
+  // 机翼 group 拆为两侧单独注册以便独立 explode
+  regPart('wing', g, new THREE.Vector3(0,0,0), 0);
+
+  return g;
+}
+
+/* ----- 尾翼 ----- */
+function buildTail(){
+  const g = new THREE.Group();
+  // 垂直尾翼
+  const vShape = new THREE.Shape();
+  vShape.moveTo(-1.4, 0);
+  vShape.lineTo(-1.3, 0.1);
+  vShape.lineTo(0, 1.5);
+  vShape.lineTo(0, 1.55);
+  vShape.lineTo(0.3, 1.55);
+  vShape.lineTo(0.3, 0.05);
+  vShape.lineTo(0.2, 0.05);
+  vShape.lineTo(-1.4, 0);
+  const vGeo = new THREE.ExtrudeGeometry(vShape, {depth:0.1, bevelEnabled:true, bevelSegments:1, bevelSize:0.03, bevelThickness:0.03});
+  vGeo.translate(0, 0, -0.05);
+  const vTail = new THREE.Mesh(vGeo, MAT.wing);
+  vTail.position.set(-3.1, 0.55, 0);
+  g.add(vTail);
+  // 水平尾翼（左右）
+  const hShape = new THREE.Shape();
+  hShape.moveTo(0, 0);
+  hShape.lineTo(0, 0.1);
+  hShape.lineTo(1.6, 0.12);
+  hShape.lineTo(1.6, -0.1);
+  hShape.lineTo(0, -0.08);
+  hShape.lineTo(0, 0);
+  const hGeoL = new THREE.ExtrudeGeometry(hShape, {depth:0.08, bevelEnabled:false});
+  const hTailL = new THREE.Mesh(hGeoL, MAT.wing);
+  hTailL.position.set(-3.0, 0.62, 0);
+  hTailL.rotation.y = -Math.PI/2;
+  g.add(hTailL);
+  const hTailR = hTailL.clone(); hTailR.scale.x = -1; g.add(hTailR);
+
+  plane.add(g);
+  // 注册为两个 part 以便独立交互
+  regPart('vtail', vTail, new THREE.Vector3(-1,1,0), 0.8);
+  // 水平尾翼合并交互
+  const hGroup = new THREE.Group(); hGroup.add(hTailL, hTailR);
+  plane.add(hGroup);
+  regPart('htail', hGroup, new THREE.Vector3(-1,0.3,0), 0.7);
+
+  return g;
+}
+
+/* ----- LEAP-1C 发动机 ----- */
+function buildEngine(mirror){
+  const g = new THREE.Group();
+  // 整流罩（吊挂）—— 包住发动机中央
+  const cradleGeo = new THREE.TorusGeometry(0.55, 0.06, 12, 48, Math.PI*0.6);
+  const cradle1 = new THREE.Mesh(cradleGeo, MAT.engineCaseDark);
+  cradle1.position.set(0, -0.45, 0);
+  cradle1.rotation.y = Math.PI*0.7;
+  g.add(cradle1);
+  const cradle2 = new THREE.Mesh(cradleGeo, MAT.engineCaseDark);
+  cradle2.position.set(0, -0.45, 0);
+  cradle2.rotation.y = -Math.PI*0.7;
+  g.add(cradle2);
+
+  // 主外壳（前段）—— 进气道外罩
+  const caseFront = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.65, 48, 1, true), MAT.engineCase);
+  caseFront.rotation.z = Math.PI/2;
+  caseFront.position.x = 0.55;
+  g.add(caseFront);
+  // 进气口唇边
+  const lip = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.04, 12, 48), MAT.accent);
+  lip.position.x = 0.88;
+  g.add(lip);
+  // 后外壳
+  const caseBack = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.42, 1.2, 48, 1, true), MAT.engineCase);
+  caseBack.rotation.z = Math.PI/2;
+  caseBack.position.x = -0.45;
+  g.add(caseBack);
+  // 中段连接（较细）
+  const caseMid = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.3, 48, 1, true), MAT.engineCaseDark);
+  caseMid.rotation.z = Math.PI/2;
+  caseMid.position.x = 0.2;
+  g.add(caseMid);
+  // 尾喷管
+  const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.26, 0.55, 48, 1, true), MAT.exhaust);
+  nozzle.rotation.z = Math.PI/2;
+  nozzle.position.x = -1.05;
+  g.add(nozzle);
+  // 喷口外环（蓝色高光）
+  const nozzleRim = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.018, 8, 48), MAT.accentBlue);
+  nozzleRim.position.x = -1.32;
+  g.add(nozzleRim);
+
+  /* === 内部部件 === */
+  // 风扇叶片
+  const fan = new THREE.Group();
+  const bladeGeo = customFanBlade();
+  for(let i=0;i<18;i++){
+    const a = i/18 * Math.PI*2;
+    const b = new THREE.Mesh(bladeGeo, MAT.blade);
+    b.rotation.x = a;
+    b.position.x = 0.78;
+    b.userData.spin = a;
+    fan.add(b);
+  }
+  // 风扇中心轴
+  const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.4, 32), MAT.spinner);
+  spinner.rotation.z = -Math.PI/2;
+  spinner.position.x = 0.92;
+  fan.add(spinner);
+  // 风扇机匣（外环）
+  const fanCase = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.08, 48, 1, true), MAT.engineCase);
+  fanCase.rotation.z = Math.PI/2;
+  fanCase.position.x = 0.74;
+  fan.add(fanCase);
+  g.add(fan);
+
+  // 高压压气机（多级小叶片）
+  const compressor = new THREE.Group();
+  const stages = 6;
+  for(let s=0;s<stages;s++){
+    const r0 = 0.34 - s*0.025;
+    const r1 = r0 - 0.04;
+    const stage = new THREE.Group();
+    const N = 22 - s*1;
+    const bl = new THREE.BoxGeometry(0.08, r0*2*Math.sin(Math.PI/N)*1.6, 0.012);
+    for(let i=0;i<N;i++){
+      const m = new THREE.Mesh(bl, MAT.blade);
+      m.position.set(0, r0*Math.cos(i/N*Math.PI*2), r0*Math.sin(i/N*Math.PI*2));
+      m.rotation.x = i/N*Math.PI*2;
+      m.rotation.y = s*0.15;
+      stage.add(m);
+    }
+    const disk = new THREE.Mesh(new THREE.CylinderGeometry(r0, r0, 0.04, 32), MAT.titanium);
+    disk.rotation.z = Math.PI/2;
+    disk.position.x = s*0.05;
+    stage.add(disk);
+    stage.position.x = 0.42 - s*0.05;
+    compressor.add(stage);
+  }
+  g.add(compressor);
+
+  // 燃烧室
+  const combustor = new THREE.Group();
+  const outerLiner = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.5, 48, 1, true), MAT.combustor);
+  outerLiner.rotation.z = Math.PI/2;
+  outerLiner.position.x = 0.0;
+  combustor.add(outerLiner);
+  // 内火焰筒
+  const innerLiner = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.5, 48, 1, true), MAT.combustor);
+  innerLiner.material = MAT.combustor.clone();
+  innerLiner.material.emissiveIntensity = 0.45;
+  innerLiner.material.color.set(0xc8a888);
+  innerLiner.rotation.z = Math.PI/2;
+  innerLiner.position.x = 0.0;
+  combustor.add(innerLiner);
+  // 燃烧孔（环形小点）
+  for(let i=0;i<24;i++){
+    const a = i/24*Math.PI*2;
+    const h = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 8), new THREE.MeshBasicMaterial({color:0xffd0a0}));
+    h.position.set(0.0, 0.32*Math.cos(a), 0.32*Math.sin(a));
+    combustor.add(h);
+  }
+  g.add(combustor);
+
+  // 高压涡轮
+  const hpt = new THREE.Group();
+  for(let s=0;s<2;s++){
+    const r0 = 0.30 - s*0.04;
+    const stage = new THREE.Group();
+    const N = 18;
+    for(let i=0;i<N;i++){
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 0.012), MAT.blade);
+      blade.position.set(s*0.08, r0*Math.cos(i/N*Math.PI*2), r0*Math.sin(i/N*Math.PI*2));
+      blade.rotation.x = i/N*Math.PI*2;
+      stage.add(blade);
+    }
+    const disk = new THREE.Mesh(new THREE.CylinderGeometry(r0, r0, 0.05, 32), MAT.titanium);
+    disk.rotation.z = Math.PI/2;
+    stage.add(disk);
+    hpt.add(stage);
+  }
+  hpt.position.x = -0.35;
+  g.add(hpt);
+
+  // 低压涡轮
+  const lpt = new THREE.Group();
+  for(let s=0;s<3;s++){
+    const r0 = 0.34 - s*0.05;
+    const stage = new THREE.Group();
+    const N = 24;
+    for(let i=0;i<N;i++){
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.10, 0.01), MAT.bladeLPT);
+      blade.position.set(s*0.1, r0*Math.cos(i/N*Math.PI*2), r0*Math.sin(i/N*Math.PI*2));
+      blade.rotation.x = i/N*Math.PI*2;
+      stage.add(blade);
+    }
+    const disk = new THREE.Mesh(new THREE.CylinderGeometry(r0, r0, 0.04, 32), MAT.titanium);
+    disk.rotation.z = Math.PI/2;
+    stage.add(disk);
+    lpt.add(stage);
+  }
+  lpt.position.x = -0.7;
+  g.add(lpt);
+
+  // 中心主轴
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.6, 16), MAT.titanium);
+  shaft.rotation.z = Math.PI/2;
+  g.add(shaft);
+
+  g.userData.fan = fan;
+  g.userData.compressor = compressor;
+  g.userData.combustor = combustor;
+  g.userData.hpt = hpt;
+  g.userData.lpt = lpt;
+  g.userData.nozzle = nozzle;
+
+  return g;
+}
+
+// 风扇叶片：自定义形状（扭转翼型）
+function customFanBlade(){
+  const s = new THREE.Shape();
+  s.moveTo(0, 0);
+  s.bezierCurveTo(0.05, 0.06, 0.18, 0.12, 0.40, 0.10);
+  s.bezierCurveTo(0.46, 0.08, 0.50, 0.04, 0.50, 0.0);
+  s.bezierCurveTo(0.50, -0.04, 0.46, -0.06, 0.40, -0.08);
+  s.bezierCurveTo(0.18, -0.10, 0.05, -0.06, 0, 0);
+  const geo = new THREE.ExtrudeGeometry(s, {depth:0.012, bevelEnabled:false});
+  geo.center();
+  return geo;
+}
+
+/* ---------- 组装场景 ---------- */
+const fuselage = buildFuselage();
+const wings = buildWings();
+const tail = buildTail();
+const engineR = buildEngine(false);
+const engineL = buildEngine(true);
+// 发动机吊装在机翼下方，发动机自身坐标已沿 X 轴，自然水平；仅做轻微偏航模拟吊架角度
+engineR.position.set(0.4, -0.42, 1.7);
+engineL.position.set(0.4, -0.42, -1.7);
+engineR.rotation.z = 0.0; engineL.rotation.z = 0.0;
+engineR.rotation.y = -0.06; engineL.rotation.y = 0.06;
+plane.add(engineR); plane.add(engineL);
+
+// 注册两个发动机为同一逻辑部件
+regPart('engine', engineR, new THREE.Vector3(0,0,1), 0.0);
+// 左侧不单独注册（避免重复高亮），但把子部件同样加入交互
+[engineL, engineR].forEach(eg=>{
+  // 子部件在 raycast 时被穿透即可（group 之间独立高亮逻辑）
+});
+
+// 注册 engine 子部件
+function regEngineSub(e){
+  regPart('fan', e.userData.fan, new THREE.Vector3(1,0,0), 1.0);
+  regPart('compressor', e.userData.compressor, new THREE.Vector3(0.6,0,0), 0.6);
+  regPart('combustor', e.userData.combustor, new THREE.Vector3(0,0,0), 0.0);
+  regPart('hpt', e.userData.hpt, new THREE.Vector3(-0.6,0,0), 0.5);
+  regPart('lpt', e.userData.lpt, new THREE.Vector3(-1.0,0,0), 0.8);
+  regPart('exhaust', e.userData.nozzle, new THREE.Vector3(-1.5,0,0), 1.0);
+}
+regEngineSub(engineR);
+// 复制逻辑给左侧：直接复用 partObjects 中的对象映射（mesh 不同但 key 相同，只用右侧作为语义来源）
+// 简化：左侧的子部件也加入 partObjects 但作为同一 key 的"副本"
+engineL.userData.fan.traverse(c=>{ if(c.isMesh){ c.userData.partKey='fan'; }});
+engineL.userData.compressor.traverse(c=>{ if(c.isMesh){ c.userData.partKey='compressor'; }});
+engineL.userData.combustor.traverse(c=>{ if(c.isMesh){ c.userData.partKey='combustor'; }});
+engineL.userData.hpt.traverse(c=>{ if(c.isMesh){ c.userData.partKey='hpt'; }});
+engineL.userData.lpt.traverse(c=>{ if(c.isMesh){ c.userData.partKey='lpt'; }});
+engineL.userData.nozzle.traverse(c=>{ if(c.isMesh){ c.userData.partKey='exhaust'; }});
+engineR.userData.fan.traverse(c=>{ if(c.isMesh){ c.userData.partKey='fan'; }});
+engineR.userData.compressor.traverse(c=>{ if(c.isMesh){ c.userData.partKey='compressor'; }});
+engineR.userData.combustor.traverse(c=>{ if(c.isMesh){ c.userData.partKey='combustor'; }});
+engineR.userData.hpt.traverse(c=>{ if(c.isMesh){ c.userData.partKey='hpt'; }});
+engineR.userData.lpt.traverse(c=>{ if(c.isMesh){ c.userData.partKey='lpt'; }});
+engineR.userData.nozzle.traverse(c=>{ if(c.isMesh){ c.userData.partKey='nozzle'; }});
+
+// 把两台发动机的子部件合并为可交互对象（用一个 wrapper group 当 part.mesh）
+function mergePartsToSingleGroup(keys){
+  const groups = {};
+  keys.forEach(k=>{
+    const found = partObjects.find(p=>p.key===k);
+    if(found) groups[k] = found;
+  });
+  return groups;
+}
+
+/* ---------- 粒子（漂浮发光点） ---------- */
+const particleCount = 380;
+const positions = new Float32Array(particleCount*3);
+const velocities = new Float32Array(particleCount*3);
+const sizes = new Float32Array(particleCount);
+for(let i=0;i<particleCount;i++){
+  positions[i*3+0] = (Math.random()-0.5)*28;
+  positions[i*3+1] = (Math.random()-0.5)*16;
+  positions[i*3+2] = (Math.random()-0.5)*22;
+  velocities[i*3+0] = (Math.random()-0.5)*0.0008;
+  velocities[i*3+1] = (Math.random()-0.5)*0.0008 + 0.0003;
+  velocities[i*3+2] = (Math.random()-0.5)*0.0008;
+  sizes[i] = 0.4 + Math.random()*1.2;
+}
+const partGeo = new THREE.BufferGeometry();
+partGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+partGeo.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
+const partMat = new THREE.PointsMaterial({
+  color:0x6ab0ff, size:0.04, transparent:true, opacity:0.7,
+  blending:THREE.AdditiveBlending, depthWrite:false
+});
+const particles = new THREE.Points(partGeo, partMat);
+root.add(particles);
+
+/* ---------- 视角预设 ---------- */
+const VIEWS = {
+  overview: {pos:[6.5, 2.6, 9.0],  target:[0, 0.4, 0],   label:'全局'},
+  cockpit:  {pos:[3.5, 1.6, 3.4],  target:[3.6, 0.5, 0],  label:'驾驶舱'},
+  engine:   {pos:[4.4, 0.8, 5.6],  target:[0.5, -0.2, 1.7],label:'发动机'},
+  tail:     {pos:[-5.6, 1.6, 4.4], target:[-3.0, 0.6, 0], label:'尾翼'},
+  fan:      {pos:[1.6, 0.4, 5.0],  target:[0.5, -0.2, 1.7],label:'风扇'},
+  combustor:{pos:[0.8, 0.4, 5.0],  target:[0.5, -0.2, 1.7],label:'燃烧室'},
+  turbine:  {pos:[-0.8, 0.4, 5.0], target:[0.5, -0.2, 1.7],label:'涡轮'},
+  exhaust:  {pos:[-2.4, 0.4, 5.0], target:[0.5, -0.2, 1.7],label:'尾喷'}
+};
+let currentView = 'overview';
+function goView(name, instant){
+  const v = VIEWS[name]; if(!v) return;
+  currentView = name;
+  $$('#views button').forEach(b=>b.classList.toggle('active', b.dataset.view===name));
+  if(instant){
+    camera.position.set(...v.pos);
+    controls.target.set(...v.target);
+    return;
+  }
+  gsap.to(camera.position, {x:v.pos[0], y:v.pos[1], z:v.pos[2], duration:1.1, ease:'power2.inOut'});
+  gsap.to(controls.target, {x:v.target[0], y:v.target[1], z:v.target[2], duration:1.1, ease:'power2.inOut'});
+  // 停掉自动旋转
+  controls.autoRotate = false;
+  $$('#t-rotate .switch')[0] && (document.getElementById('t-rotate').classList.remove('on'));
+}
+
+/* ---------- 拆解系数 ---------- */
+let explode = 0;
+function applyExplode(v){
+  explode = v;
+  $('#ev').textContent = v.toFixed(2);
+  document.documentElement.style.setProperty('--p', (v*100)+'%');
+  for(const p of partObjects){
+    if(p.explodeDist<=0){ p.mesh.position.copy(p.originalPos); continue; }
+    p.mesh.position.copy(p.originalPos).addScaledVector(p.explodeDir, p.explodeDist*v);
+  }
+}
+$('#exp').addEventListener('input', e=>applyExplode(parseFloat(e.target.value)));
+
+/* ---------- 光模式 ---------- */
+const MODES = {
+  studio: {bg:[10,12,18], exp:1.05, key:[1.6, 0xffffff], rim:[0.9, 0x8fb6ff], fill:[0.4, 0xffd0a0], amb:0.18},
+  blue:   {bg:[10,14,28], exp:1.10, key:[1.2, 0xb0c8ff], rim:[1.4, 0x4ea1ff], fill:[0.3, 0x88aaff], amb:0.22},
+  sunset: {bg:[24,16,10], exp:1.00, key:[1.8, 0xffb070], rim:[0.6, 0x6090ff], fill:[0.7, 0xff8060], amb:0.20},
+  night:  {bg:[5,6,10],   exp:0.85, key:[0.5, 0x8090a0], rim:[0.4, 0x4060a0], fill:[0.2, 0x6080a0], amb:0.12}
+};
+let currentMode = 'studio';
+function applyMode(name){
+  const m = MODES[name]; if(!m) return;
+  currentMode = name;
+  $$('#modes button').forEach(b=>b.classList.toggle('active', b.dataset.mode===name));
+  // 灯光 tween
+  gsap.to(lights.key, {intensity:m.key[0], duration:0.7});
+  gsap.to(lights.rim, {intensity:m.rim[0], duration:0.7});
+  gsap.to(lights.fill, {intensity:m.fill[0], duration:0.7});
+  gsap.to(lights.amb, {intensity:m.amb, duration:0.7});
+  lights.key.color.set(m.key[1]);
+  lights.rim.color.set(m.rim[1]);
+  lights.fill.color.set(m.fill[1]);
+  // toneMapping 曝光
+  gsap.to(renderer, {toneMappingExposure:m.exp, duration:0.7});
+  // 燃烧室 emissive 强度
+  MAT.combustor.emissiveIntensity = (name==='night' ? 0.85 : name==='sunset' ? 0.30 : 0.18);
+}
+
+/* ---------- 交互：Raycaster + 高亮 ---------- */
+const ray = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+let hoveredKey = null;
+let pinnedKey = null;
+let lastPointerMoveT = 0;
+
+function pickPart(mx, my){
+  ray.setFromCamera({x:mx, y:my}, camera);
+  const hits = ray.intersectObject(root, true);
+  for(const h of hits){
+    let o = h.object;
+    while(o){
+      if(o.userData && o.userData.partRef){
+        return o.userData.partRef;
+      }
+      o = o.parent;
+    }
+  }
+  return null;
+}
+
+function setEmissive(mesh, on, baseCol, baseI){
+  if(!mesh.material || !mesh.material.emissive) return;
+  if(on){
+    mesh.material.emissive.set(0x4ea1ff);
+    mesh.material.emissiveIntensity = Math.max(baseI || 0, 0.45);
+  } else {
+    mesh.material.emissive.copy(baseCol || new THREE.Color(0,0,0));
+    mesh.material.emissiveIntensity = baseI || 0;
+  }
+}
+
+function highlightOnly(targetKey){
+  for(const p of partObjects){
+    const on = p.key === targetKey;
+    p.mesh.traverse(c=>{
+      if(c.isMesh){
+        const base = c.userData.baseEmissive || new THREE.Color(0,0,0);
+        const baseI = c.userData.baseEmI || 0;
+        setEmissive(c, on, base, baseI);
+      }
+    });
+    p.isActive = on;
+  }
+}
+function clearAllHighlight(){
+  for(const p of partObjects){
+    p.mesh.traverse(c=>{
+      if(c.isMesh){
+        const base = c.userData.baseEmissive || new THREE.Color(0,0,0);
+        const baseI = c.userData.baseEmI || 0;
+        setEmissive(c, false, base, baseI);
+      }
+    });
+    p.isActive = false;
+  }
+}
+
+function showInfoFor(p){
+  if(!p) return;
+  pinnedKey = p.key;
+  const card = $('#infoCard');
+  card.classList.remove('fade');
+  $('#ic-cat').textContent = p.cat;
+  $('#ic-title').textContent = p.name;
+  $('#ic-sub').textContent = p.en;
+  const specs = p.specs || {};
+  const html = Object.entries(specs).map(([k,v])=>`<div class="spec"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+  $('#ic-specs').innerHTML = html;
+  $('#ic-desc').textContent = p.desc;
+  highlightOnly(p.key);
+  // 自动跳转合适视角
+  const viewMap = {fan:'fan', compressor:'engine', combustor:'combustor', hpt:'turbine', lpt:'turbine', exhaust:'exhaust', engine:'engine', wing:'overview', fuselage:'overview', cockpit:'cockpit', vtail:'tail', htail:'tail'};
+  if(viewMap[p.key]) goView(viewMap[p.key]);
+}
+
+canvas.addEventListener('pointermove', (e)=>{
+  const rect = canvas.getBoundingClientRect();
+  const mx = ((e.clientX-rect.left)/rect.width)*2-1;
+  const my = -((e.clientY-rect.top)/rect.height)*2+1;
+  const p = pickPart(mx, my);
+  if(p){
+    if(hoveredKey !== p.key) hoveredKey = p.key;
+    // 提示气泡
+    const tip = $('#tip');
+    tip.textContent = p.name;
+    tip.style.left = e.clientX + 'px';
+    tip.style.top = e.clientY + 'px';
+    tip.classList.add('show');
+    document.body.style.cursor = 'pointer';
+  } else {
+    hoveredKey = null;
+    $('#tip').classList.remove('show');
+    document.body.style.cursor = '';
+  }
+});
+canvas.addEventListener('pointerleave', ()=>{
+  $('#tip').classList.remove('show');
+  document.body.style.cursor = '';
+});
+canvas.addEventListener('click', ()=>{
+  if(hoveredKey){
+    const p = partObjects.find(pp=>pp.key===hoveredKey);
+    if(p) showInfoFor(p);
+  } else {
+    pinnedKey = null;
+    clearAllHighlight();
+    $('#infoCard').classList.add('fade');
+  }
+});
+
+/* ---------- 控件事件绑定 ---------- */
+$$('#views button').forEach(b=>b.addEventListener('click', ()=>goView(b.dataset.view)));
+$$('#modes button').forEach(b=>b.addEventListener('click', ()=>applyMode(b.dataset.mode)));
+['t-particles','t-rotate','t-labels','t-xray'].forEach(id=>{
+  const el = document.getElementById(id);
+  el.addEventListener('click', ()=>{
+    el.classList.toggle('on');
+    const on = el.classList.contains('on');
+    if(id==='t-particles'){ particles.visible = on; }
+    if(id==='t-rotate'){ controls.autoRotate = on; }
+    if(id==='t-xray'){ /* X-RAY: 调低 opacity */ }
+  });
+});
+// 旋转/缩放交互时暂停自动旋转
+let userInteractT = 0;
+canvas.addEventListener('pointerdown', ()=>{ userInteractT = Date.now(); controls.autoRotate = false; if(document.getElementById('t-rotate').classList.contains('on')) document.getElementById('t-rotate').classList.remove('on'); });
+canvas.addEventListener('wheel', ()=>{ userInteractT = Date.now(); controls.autoRotate = false; if(document.getElementById('t-rotate').classList.contains('on')) document.getElementById('t-rotate').classList.remove('on'); });
+
+/* ---------- 窗口尺寸 ---------- */
+window.addEventListener('resize', ()=>{
+  camera.aspect = window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+});
+
+/* ---------- 渲染循环 ---------- */
+let t0 = performance.now();
+function tick(){
+  const t = performance.now();
+  const dt = t - t0; t0 = t;
+  // 风扇叶片缓转
+  if(engineR.userData.fan && !document.hidden){
+    engineR.userData.fan.rotation.x = (t*0.0005) % (Math.PI*2);
+    engineL.userData.fan.rotation.x = (t*0.0005) % (Math.PI*2);
+  }
+  // 燃烧室呼吸光
+  if(currentMode!=='night'){
+    const pulse = 0.5 + 0.5*Math.sin(t*0.0018);
+    MAT.combustor.emissiveIntensity = (currentMode==='sunset'?0.30:0.18) + pulse*0.08;
+  } else {
+    MAT.combustor.emissiveIntensity = 0.85 + 0.15*Math.sin(t*0.002);
+  }
+  // 粒子漂浮
+  if(particles.visible){
+    const arr = partGeo.attributes.position.array;
+    for(let i=0;i<particleCount;i++){
+      arr[i*3+0] += velocities[i*3+0];
+      arr[i*3+1] += velocities[i*3+1];
+      arr[i*3+2] += velocities[i*3+2];
+      // 边界循环
+      if(arr[i*3+1] > 8){ arr[i*3+1] = -8; arr[i*3+0] = (Math.random()-0.5)*28; arr[i*3+2] = (Math.random()-0.5)*22; }
+      if(Math.abs(arr[i*3+0])>14) arr[i*3+0] = -arr[i*3+0]*0.9;
+      if(Math.abs(arr[i*3+2])>11) arr[i*3+2] = -arr[i*3+2]*0.9;
+    }
+    partGeo.attributes.position.needsUpdate = true;
+  }
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+
+/* ---------- 启动 ---------- */
+function start(){
+  goView('overview', true);
+  applyMode('studio');
+  applyExplode(0);
+  // 初始：关闭 loading
+  setTimeout(()=>{
+    $('#loading').classList.add('gone');
+  }, 400);
+  tick();
+}
+start();
+
+})();
+</script>
+</body>
+</html>
