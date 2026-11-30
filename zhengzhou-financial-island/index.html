@@ -82,7 +82,11 @@
 
     const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 1, 20000);
     const views = {
-      aerial: { pos: [80, 2800, 180], target: [80, 0, 200] },
+      // Blender aerial is an ortho camera at (80, -80, 3600), rotation 0:
+      // look down -Z, image-up = +Y = north. After Y-up export, north is -Z.
+      // Sit the camera slightly south of the target (larger Z) so OrbitControls
+      // keeps that plan view north-up instead of flipping 180°.
+      aerial: { pos: [80, 2800, 220], target: [80, 0, 200] },
       se:     { pos: [1650, 920, 1650], target: [0, 30, 20] },
       nw:     { pos: [-1700, 880, -1500], target: [0, 30, 40] },
       close:  { pos: [420, 260, 980], target: [20, 30, 40] },
@@ -90,7 +94,6 @@
     // GLB is Y-up (export_yup): Blender Z-up (x,y,z) -> (x,z,-y)
     // So Blender (1650, -1650, 920) => (1650, 920, 1650)
     // Blender look (0, -40, 30) => (0, 30, 40)
-    // Aerial Blender (0, -180, 2800) look (80, -200, 0) => cam (0, 2800, 180), look (80, 0, 200)
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
